@@ -4,15 +4,14 @@
 
 **A browser-based code editor for Python, C, and C++, with interactive program input and a separate HTML/CSS/JavaScript preview.**
 
-CodeSphere is a small Flask application for writing and trying code without installing language compilers on the client device. Monaco powers the Python/C/C++ editor, xterm.js shows program output and accepts input, and each run executes in a short-lived Docker container on the server.
-
-> CodeSphere runs individual programs. It does not provide a persistent shell, multi-file workspaces, debugging, or VS Code extension support.
+CodeSphere is set up to run locally. Flask serves the pages, Monaco powers the code editor, and xterm.js provides interactive input and output. Each Python, C, or C++ run starts a short-lived Docker container.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
 | Python, C, and C++ editor | Syntax highlighting, suggestions, snippets, language selection, local drafts, and a theme toggle. |
+| Folder workspace | Open a local folder, edit its files in tabs, and run a project from a selected entry file. |
 | Interactive runs | Stream output, type input into a running program, and stop it from the browser. |
 | Web preview | Edit HTML, CSS, and JavaScript in a separate page with a sandboxed iframe preview. |
 | Accounts and history | Save code and revisit recent activity with local SQLite storage. |
@@ -38,22 +37,23 @@ The app creates `data/codesphere.sqlite3` and a local Flask secret under the ign
 
 ## Use the editors
 
-1. Visit `/editor`, choose Python, C, or C++, write a program, and select **Run Code**. Type in the terminal panel when your program requests input. The panel connects to the running program; it is not a general-purpose shell.
-2. Visit `/html-editor` for the HTML/CSS/JavaScript preview. Its iframe uses `sandbox="allow-scripts"`.
-3. Create an account to save Python/C/C++ snippets and view recent activity. You can edit and run code without signing in. Runs are not saved automatically.
+1. Visit `/editor` and choose Python, C, or C++. Write a program and select **Run Code**. Type in the terminal when your program asks for input.
+2. For a project, select **Open Folder**. Open files from the sidebar, choose the entry file under **Run from**, and select **Run Code**. A project can contain up to 40 supported text files totaling 64 KiB. Folder edits live in the current tab. Use **Download file** to keep an edited copy.
+3. Visit `/html-editor` for the HTML/CSS/JavaScript preview. Its iframe uses `sandbox="allow-scripts"`.
+4. Create an account to save individual Python, C, or C++ snippets and see recent activity. You can edit and run code without signing in.
 
 If execution returns **503**, start Docker Desktop and build the `codesphere-runner:latest` image with the command above.
 
-## How it works
+## Project layout
 
 ```text
-Browser (Monaco + xterm.js)
-          │
-          ▼
-Flask routes ─────────── SQLite (accounts, saved snippets, activity)
-          │
-          ▼
-Short-lived Docker runner (Python / GCC / G++)
+backend/             Flask routes, SQLite, and Docker session management
+frontend/
+  templates/         Jinja pages for the editors, accounts, and saved snippets
+  static/            Browser JavaScript and images
+runner/              Dockerfile and in-container execution code
+tests/               Unit tests and Docker smoke tests
+requirements.txt     Python dependencies for the Flask app
 ```
 
 - [`backend/app.py`](backend/app.py) provides authentication, save, execution, and terminal routes.
@@ -62,7 +62,7 @@ Short-lived Docker runner (Python / GCC / G++)
 - [`frontend/`](frontend/) contains the Jinja pages and browser scripts.
 - [`runner/`](runner/) contains the Docker image and in-container execution code.
 
-The runner uses a read-only image filesystem, a non-root user, no network or host mounts, dropped capabilities, temporary working directories, and limits on CPU, memory, processes, output, and time. These controls reduce risk, but running other people's code still requires a carefully maintained host.
+The runner uses a read-only image filesystem, a non-root user, no network or host mounts, dropped capabilities, temporary working directories, and limits on CPU, memory, processes, output, and time.
 
 ## Tests
 
@@ -81,11 +81,7 @@ python -B tests/interactive_smoke.py
 
 `python -B tests/live_integration.py` checks signup, login, execution, profile, projects, and saved history using a disposable SQLite database.
 
-## Sharing and deployment
-
-The `python backend/app.py` command starts Flask's development server for local testing. For shared access, use a production WSGI server, a stable `CODESPHERE_SECRET_KEY`, and the public-mode settings described in the [single-host deployment guide](deploy/README.md). Keep the Docker socket private and verify the reverse proxy or tunnel preserves the client address used by rate limits. Interactive sessions live in one server process, so the current deployment uses one worker.
-
-GitHub Pages can show this README as documentation, but it cannot run the Flask app or Docker runner. A local SQLite database is not durable in Vercel Functions, and the runner requires a Docker-capable host. The full application therefore cannot run on GitHub Pages or Vercel alone.
+Hosting the full application requires a machine that can run Flask and Linux Docker containers and retain the SQLite database. The quick-start command runs Flask's local development server.
 
 ## Contributing
 

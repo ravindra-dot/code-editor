@@ -6,7 +6,7 @@ Thanks for helping improve CodeSphere. Please keep changes focused and describe 
 
 - Search existing issues and pull requests for the same problem.
 - For a bug, include the route or editor, steps to reproduce, expected result, actual result, and relevant error output. Remove passwords, tokens, and personal data from logs.
-- For a feature, explain the user need and how it fits the current single-program editor.
+- For a feature, explain the user need and which editor workflow it affects.
 - Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## Local development
