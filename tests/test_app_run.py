@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import app as app_module
+import interactive
 from run_code import RunnerUnavailableError
 
 
@@ -82,6 +83,32 @@ class RunRouteTests(unittest.TestCase):
         })
         self.assertEqual(oversized.status_code, 413)
         self.assertIn("too large", oversized.json["output"])
+
+    @patch.object(interactive, "TerminalSession")
+    @patch.object(interactive, "sessions", new_callable=dict)
+    def test_terminal_passes_project_files_to_the_runner(self, sessions, terminal):
+        terminal.return_value.id = "project-terminal"
+        files = {"src/main.py": "from helpers import greeting", "src/helpers.py": "greeting = 'Hello'"}
+
+        response = self.client.post("/terminal", json={"entry": "src/main.py", "files": files})
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["id"], "project-terminal")
+        self.assertEqual(terminal.call_args.args[1], {"language": "python", "entry": "src/main.py", "files": files})
+        self.assertIs(sessions["project-terminal"], terminal.return_value)
+
+    @patch.object(interactive, "TerminalSession")
+    def test_terminal_rejects_invalid_projects_before_starting_docker(self, terminal):
+        projects = (
+            {"entry": "missing.py", "files": {"main.py": "print(1)"}},
+            {"entry": "main.py", "files": {"main.py": "", "/helper.py": ""}},
+            {"entry": "main.py", "files": {"main.py": "a" * (64 * 1024 + 1)}},
+            {"entry": "main.py", "files": {"main.py": "", "main.py/helper.py": ""}},
+        )
+        for project in projects:
+            with self.subTest(entry=project["entry"], files=list(project["files"])):
+                self.assertEqual(self.client.post("/terminal", json=project).status_code, 400)
+        terminal.assert_not_called()
 
     @patch.object(app_module, "save_code")
     @patch.object(app_module, "log_user_activity")

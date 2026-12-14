@@ -5,7 +5,7 @@ from pathlib import Path
 from flask import Flask, render_template, request, jsonify, redirect, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from run_code import execute_code, validate_source, RunnerTimeoutError, RunnerUnavailableError
-from interactive import create_session, get_session
+from interactive import MAX_PROJECT_REQUEST, create_session, get_session
 from limits import allow
 from database import (
     create_user, get_user, verify_password, log_user_activity,
@@ -219,16 +219,19 @@ def run_code():
 
 @app.route('/terminal', methods=['POST'])
 def start_terminal():
+    request.max_content_length = MAX_PROJECT_REQUEST
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"message": "Expected a JSON object"}), 400
     try:
-        validate_source(data.get("language"), data.get("code"))
         owner = session.get("execution_id")
         if owner is None:
             owner = secrets.token_urlsafe(32)
-            session["execution_id"] = owner
-        terminal = create_session(owner, data.get("language"), data.get("code"))
+        if "files" in data or "entry" in data:
+            terminal = create_session(owner, entry=data.get("entry"), files=data.get("files"))
+        else:
+            terminal = create_session(owner, data.get("language"), data.get("code"))
+        session["execution_id"] = owner
     except ValueError as error:
         return jsonify({"message": str(error)}), 400
     except FileNotFoundError:

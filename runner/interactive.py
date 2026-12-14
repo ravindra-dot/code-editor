@@ -8,9 +8,22 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 MAX_OUTPUT = 64 * 1024
+MAX_HEADER = 448 * 1024
 RUN_SECONDS = 90
+CPP_EXTENSIONS = {".cpp", ".cc", ".cxx"}
+PYTHON_PROJECT = """
+import runpy
+import sys
+from pathlib import Path
+
+entry = Path(sys.argv[1])
+sys.argv = sys.argv[1:]
+sys.path[:0] = [str(entry.parent), str(Path.cwd())]
+runpy.run_path(str(entry), run_name="__main__")
+"""
 
 
 def write(data):
@@ -19,7 +32,7 @@ def write(data):
 
 def read_header():
     header = bytearray()
-    while len(header) <= 80 * 1024:
+    while len(header) <= MAX_HEADER:
         char = os.read(0, 1)
         if not char:
             raise ValueError("Missing program")
@@ -29,21 +42,54 @@ def read_header():
     raise ValueError("Program is too large")
 
 
+def prepare_sources(payload, language):
+    if "files" in payload:
+        root = Path("/work/project")
+        root.mkdir()
+        files = payload["files"]
+        entry = payload["entry"]
+        if not isinstance(files, dict) or entry not in files:
+            raise ValueError("Invalid project")
+        for name, content in files.items():
+            if any(part in ("", ".", "..") for part in name.split("/")):
+                raise ValueError("Invalid project path")
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as file:
+                file.write(content)
+        source = root / entry
+        if language == "python":
+            return root, [source]
+        extensions = {".c"} if language == "c" else CPP_EXTENSIONS
+        sources = [source]
+        sources.extend(root / name for name in sorted(files)
+                       if name != entry and Path(name).suffix.lower() in extensions)
+        return root, sources
+
+    code = payload["code"]
+    if not isinstance(code, str):
+        raise ValueError("Invalid program")
+    extension = {"python": "py", "c": "c", "cpp": "cpp"}[language]
+    root = Path("/work")
+    source = root / f"main.{extension}"
+    source.write_text(code, encoding="utf-8")
+    return root, [source]
+
+
 def main():
     payload = read_header()
     language = payload["language"]
-    code = payload["code"]
-    if language not in ("python", "c", "cpp") or not isinstance(code, str):
+    if language not in ("python", "c", "cpp"):
         raise ValueError("Invalid program")
-    extension = {"python": "py", "c": "c", "cpp": "cpp"}[language]
-    source = f"/work/main.{extension}"
-    with open(source, "w", encoding="utf-8") as file:
-        file.write(code)
+    root, sources = prepare_sources(payload, language)
+    os.chdir(root)
     if language != "python":
         compiler = "gcc" if language == "c" else "g++"
+        program = "/work/program"
         try:
             result = subprocess.run(
-                [compiler, source, "-I/usr/include/eigen3", "-o", "/work/program"],
+                [compiler, "-x", "c" if language == "c" else "c++", *sources,
+                 "-I", root, "-I/usr/include/eigen3", "-o", program],
                 capture_output=True, timeout=10, check=False,
             )
         except subprocess.TimeoutExpired:
@@ -52,7 +98,11 @@ def main():
         if result.returncode:
             write((result.stdout + result.stderr)[:MAX_OUTPUT])
             return
-    argv = ["python", "-u", "-I", source] if language == "python" else ["/work/program"]
+        argv = [program]
+    elif "files" in payload:
+        argv = ["python", "-I", "-B", "-u", "-c", PYTHON_PROJECT, str(sources[0])]
+    else:
+        argv = ["python", "-I", "-u", str(sources[0])]
     pid, master = pty.fork()
     if pid == 0:
         os.execvp(argv[0], argv)
@@ -106,5 +156,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, json.JSONDecodeError) as error:
+    except (ValueError, KeyError, OSError) as error:
         write((str(error) + "\r\n").encode())
