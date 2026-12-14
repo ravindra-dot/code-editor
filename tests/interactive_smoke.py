@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import app as app_module
 
 
-def run_case(client, language, code, prompt, expected):
-    response = client.post("/terminal", json={"language": language, "code": code})
+def run_case(client, language, code, prompt, expected, *, project=None):
+    response = client.post("/terminal", json=project or {"language": language, "code": code})
     assert response.status_code == 201, response.json
     session_id = response.json["id"]
     output = ""
@@ -49,6 +49,29 @@ def main():
         run_case(client, "python", 'name = input("Name? ")\nprint("Hello", name)', "Name? ", "Hello Ada")
         run_case(client, "c", '#include <stdio.h>\nint main(void) { char name[40]; printf("Name? "); scanf("%39s", name); printf("Hello %s\\n", name); }', "Name? ", "Hello Ada")
         run_case(client, "cpp", '#include <iostream>\n#include <string>\nint main() { std::string name; std::cout << "Name? "; std::cin >> name; std::cout << "Hello " << name << "\\n"; }', "Name? ", "Hello Ada")
+        run_case(client, "Python project", None, "Name? ", "Hello Ada", project={
+            "entry": "src/main.py",
+            "files": {
+                "src/main.py": 'from greeting import say_hello\nsay_hello(input("Name? "))',
+                "src/greeting.py": 'def say_hello(name):\n    print("Hello", name)',
+            },
+        })
+        run_case(client, "C project", None, "Name? ", "Hello Ada", project={
+            "entry": "main.c",
+            "files": {
+                "main.c": '#include <stdio.h>\n#include "greeting.h"\nint main(void) { char name[40]; printf("Name? "); scanf("%39s", name); greet(name); }',
+                "greeting.h": "void greet(const char *name);",
+                "src/greeting.c": '#include <stdio.h>\n#include "greeting.h"\nvoid greet(const char *name) { printf("Hello %s\\n", name); }',
+            },
+        })
+        run_case(client, "C++ project", None, "Name? ", "Hello Ada", project={
+            "entry": "main.cpp",
+            "files": {
+                "main.cpp": '#include <iostream>\n#include "greeting.hpp"\nint main() { std::string name; std::cout << "Name? "; std::cin >> name; greet(name); }',
+                "greeting.hpp": "#include <string>\nvoid greet(const std::string& name);",
+                "src/greeting.cc": '#include <iostream>\n#include "greeting.hpp"\nvoid greet(const std::string& name) { std::cout << "Hello " << name << "\\n"; }',
+            },
+        })
         response = client.post("/terminal", json={"language": "python", "code": "import time\nwhile True: time.sleep(1)"})
         assert response.status_code == 201, response.json
         session_id = response.json["id"]

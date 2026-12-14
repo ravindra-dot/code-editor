@@ -1,4 +1,5 @@
 let editor;
+let folderWorkspace;
 const initialEditor = window.initialEditor;
 const draftKey = "codesphere-editor-draft";
 let draft = null;
@@ -57,12 +58,13 @@ require(['vs/editor/editor.main'], function () {
             enabled: true
         }
     });
+    folderWorkspace = createFolderWorkspace(editor);
     editor.onDidChangeModelContent(rememberDraft);
     applyEditorTheme();
 });
 
 function rememberDraft() {
-    if (!editor) return;
+    if (!folderWorkspace?.isSingleFile()) return;
     try {
         sessionStorage.setItem(draftKey, JSON.stringify({
             language: document.getElementById("language-select").value,
@@ -134,62 +136,25 @@ document.getElementById("language-select").addEventListener("change", function (
     rememberDraft();
 });
 
-const fileInputElement = document.getElementById("fileInput");
-if (fileInputElement) {
-    fileInputElement.addEventListener("change", function (event) {
-        const file = event.target.files[0];
-        if (!file) return;
-
-        const fileName = file.name;
-        const fileNameDisplay = document.getElementById("fileName");
-        if (fileNameDisplay) {
-            fileNameDisplay.innerText = fileName;
-        }
-
-        const ext = fileName.split('.').pop().toLowerCase();
-        const languageSelect = document.getElementById("language-select");
-
-        if (ext === "py") {
-            languageSelect.value = "python";
-            monaco.editor.setModelLanguage(editor.getModel(), "python");
-        } else if (ext === "c") {
-            languageSelect.value = "c";
-            monaco.editor.setModelLanguage(editor.getModel(), "cpp");
-        } else if (ext === "cpp") {
-            languageSelect.value = "cpp";
-            monaco.editor.setModelLanguage(editor.getModel(), "cpp");
-        }
-
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            editor.setValue(e.target.result);
-        };
-        reader.readAsText(file);
-    });
-}
-
-document.addEventListener("DOMContentLoaded", function () {
-    const toggleButton = document.getElementById("toggleFileSection");
-    const fileSection = document.querySelector(".file-section");
-
-    if (toggleButton && fileSection) {
-        toggleButton.addEventListener("click", function () {
-            fileSection.classList.toggle("show");
-        });
-    }
-});
-
 const terminal = new Terminal({
     cursorBlink: true,
     convertEol: true,
     fontSize: 13,
+    rows: 10,
     theme: { background: "#020617", foreground: "#e2e8f0" }
 });
-terminal.open(document.getElementById("terminal"));
+const terminalContainer = document.getElementById("terminal");
+terminal.open(terminalContainer);
+if (window.FitAddon) {
+    const fitAddon = new window.FitAddon.FitAddon();
+    terminal.loadAddon(fitAddon);
+    new ResizeObserver(() => fitAddon.fit()).observe(terminalContainer);
+    fitAddon.fit();
+}
 applyEditorTheme();
 terminal.writeln("Press Run Code to start a program.");
 document.getElementById("save-button").addEventListener("click", async () => {
-    if (!editor) return;
+    if (!folderWorkspace?.isSingleFile()) return;
     const button = document.getElementById("save-button");
     button.disabled = true;
     try {
@@ -237,7 +202,7 @@ async function runCode() {
         const response = await fetch("/terminal", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+            body: JSON.stringify(folderWorkspace.projectPayload() || {
                 language: document.getElementById("language-select").value,
                 code: editor.getValue()
             })
